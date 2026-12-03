@@ -2,8 +2,16 @@
 
 import type React from "react";
 
-import { useState } from "react";
-import { Upload, FileSpreadsheet, RotateCcw, FileText } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import {
+  FileSpreadsheet,
+  RotateCcw,
+  FileText,
+  Link2,
+  Download,
+  CheckCircle2,
+  CircleDashed,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -12,28 +20,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { MultiSelect } from "@/components/multi-select";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { FileDropzone } from "@/components/file-dropzone";
+import { HsnAssignForm } from "@/components/hsn-assign-form";
+import { SalesTable, type SalesRow } from "@/components/sales-table";
 import * as XLSX from "xlsx";
 
-type TableRow = {
-  srNo: string;
-  date: string;
-  vchNo: string;
-  patient: string;
-  patientAddr: string;
-  patientMobile: string;
-  doctor: string;
-  doctorAddr: string;
-  doctorTelephone: string;
-  product: string;
-  qty: string;
-  unit: string;
-  batch: string;
-  hsnCode?: string;
-};
+type TableRow = SalesRow;
 
 interface BillData {
   date: string;
@@ -68,9 +63,7 @@ export default function SalesReportManager() {
   const [tableData, setTableData] = useState<TableRow[]>([]);
   const [data2, setData2] = useState<BillData[]>([]);
   const [products, setProducts] = useState<string[]>([]);
-  const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
   const [mapLoading, setMapLoading] = useState<boolean>(false);
-  const [hsnCode, setHsnCode] = useState("");
   const [storeInfo, setStoreInfo] = useState({
     name: "",
     address: "",
@@ -79,9 +72,7 @@ export default function SalesReportManager() {
     dateRange: "",
   });
 
-  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const handleFileUpload = (file: File) => {
 
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -91,9 +82,7 @@ export default function SalesReportManager() {
     reader.readAsText(file);
   };
 
-  const handleFileUpload2 = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const handleFileUpload2 = (file: File) => {
 
     const reader = new FileReader();
 
@@ -202,19 +191,18 @@ export default function SalesReportManager() {
     setProducts(Array.from(productSet).sort());
   };
 
-  const handleAddHSN = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!hsnCode || selectedProducts.length === 0) return;
-
-    setTableData((prev) =>
-      prev.map((row) =>
-        selectedProducts.includes(row.product) ? { ...row, hsnCode } : row
-      )
-    );
-
-    setSelectedProducts([]);
-    setHsnCode("");
-  };
+  // Stable reference so the memoized HSN form doesn't re-render needlessly
+  const handleApplyHSN = useCallback(
+    (selectedProducts: string[], hsnCode: string) => {
+      const selected = new Set(selectedProducts);
+      setTableData((prev) =>
+        prev.map((row) =>
+          selected.has(row.product) ? { ...row, hsnCode } : row
+        )
+      );
+    },
+    []
+  );
 
   const downloadHTML = () => {
     const htmlContent = generateHTMLTable();
@@ -501,8 +489,6 @@ export default function SalesReportManager() {
   const resetTable = () => {
     setTableData([]);
     setProducts([]);
-    setSelectedProducts([]);
-    setHsnCode("");
     setStoreInfo({
       name: "",
       address: "",
@@ -512,13 +498,6 @@ export default function SalesReportManager() {
     });
   };
 
-  const productsWithHSN = tableData
-    .filter((row) => row.hsnCode)
-    .map((row) => row.product);
-  const uniqueProductsWithHSN = Array.from(new Set(productsWithHSN));
-  const productsWithoutHSN = products.filter(
-    (p) => !uniqueProductsWithHSN.includes(p)
-  );
 
   const MapHsn = () => {
     setMapLoading(true);
@@ -535,368 +514,266 @@ export default function SalesReportManager() {
     setMapLoading(false);
   };
 
+  // Derived data, recomputed only when the table or product list changes
+  const hsnByProduct = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of tableData) {
+      if (row.hsnCode && row.hsnCode !== "-" && !map.has(row.product)) {
+        map.set(row.product, row.hsnCode);
+      }
+    }
+    return map;
+  }, [tableData]);
+
+  const uniqueProductsWithHSN = useMemo(
+    () => Array.from(hsnByProduct.keys()),
+    [hsnByProduct]
+  );
+  const productsWithoutHSN = useMemo(
+    () => products.filter((p) => !hsnByProduct.has(p)),
+    [products, hsnByProduct]
+  );
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-8">
         {/* Header */}
-        <div className="text-center space-y-2">
-          <h1 className="text-4xl font-bold text-white">
-            Sales Report Manager
-          </h1>
-          <p className="text-slate-400">
-            Upload, manage HSN codes, and export your sales data
-          </p>
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="space-y-1">
+            <h1 className="text-3xl font-bold tracking-tight">
+              Sales Report Manager
+            </h1>
+            <p className="text-muted-foreground">
+              Upload, manage HSN codes, and export your sales data
+            </p>
+          </div>
+          {tableData.length > 0 && (
+            <Button variant="outline" onClick={resetTable}>
+              <RotateCcw />
+              Reset
+            </Button>
+          )}
         </div>
 
         {/* Upload Section */}
-        <Card className="bg-slate-900/50 border-slate-800">
+        <Card>
           <CardHeader>
-            <CardTitle className="text-white flex items-center gap-2">
-              <Upload className="h-5 w-5 text-emerald-400" />
-              Upload Sales Report
-            </CardTitle>
-            <CardDescription className="text-slate-400">
-              Upload your HTML sales report file to get started
+            <CardTitle>Upload Sales Reports</CardTitle>
+            <CardDescription>
+              Drop your exported HTML sales reports below to get started
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <div className="flex flex-col items-center gap-4">
-              <Input
-                type="file"
-                accept=".html,.htm"
-                onChange={handleFileUpload}
-                className="bg-slate-800 border-slate-700 text-white file:bg-emerald-600 file:text-white file:border-0 file:px-4 file:py-2 file:rounded-md file:mr-4"
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <FileDropzone
+                title="Sales report with product details"
+                description="Used to assign HSN codes per product"
+                onFileSelect={handleFileUpload}
               />
-              <Upload className="h-5 w-5 text-emerald-400" />
-              <span className="text-white font-bold">
-                upload file for without product details
-              </span>
-              <Input
-                type="file"
-                accept=".html,.htm"
-                onChange={handleFileUpload2}
-                className="bg-slate-800 border-slate-700 text-white file:bg-emerald-600 file:text-white file:border-0 file:px-4 file:py-2 file:rounded-md file:mr-4"
+              <FileDropzone
+                title="Sales report without product details"
+                description="Bill-wise summary that HSN codes are mapped onto"
+                onFileSelect={handleFileUpload2}
               />
-              {tableData.length > 0 && (
-                <Badge
-                  variant="secondary"
-                  className="bg-emerald-600/20 text-emerald-400 border-emerald-600/30"
-                >
-                  {tableData.length} rows loaded
-                </Badge>
-              )}
             </div>
+            {tableData.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Badge variant="secondary">{tableData.length} rows loaded</Badge>
+                <Badge variant="secondary">{products.length} products</Badge>
+              </div>
+            )}
           </CardContent>
         </Card>
 
         {tableData.length > 0 && (
           <>
-            {/* HSN Code Form */}
-            <Card className="bg-slate-900/50 border-slate-800">
-              <CardHeader>
-                <CardTitle className="text-white">
-                  Add HSN Code to Products
-                </CardTitle>
-                <CardDescription className="text-slate-400">
-                  Select products and assign HSN codes
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={handleAddHSN} className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="products" className="text-white">
-                      Select Products
-                    </Label>
-                    <MultiSelect
-                      options={products}
-                      selected={selectedProducts}
-                      onChange={setSelectedProducts}
-                      placeholder="Search and select products..."
-                      className="w-full"
-                    />
-                    {selectedProducts.length > 0 && (
-                      <p className="text-sm text-emerald-400">
-                        {selectedProducts.length} product(s) selected
-                      </p>
-                    )}
-                  </div>
+            <div className="grid gap-6 lg:grid-cols-3">
+              {/* HSN Code Form */}
+              <HsnAssignForm
+                className="lg:col-span-2"
+                products={products}
+                hsnByProduct={hsnByProduct}
+                onApply={handleApplyHSN}
+              />
 
-                  <div className="space-y-2">
-                    <Label htmlFor="hsn" className="text-white">
-                      HSN Code
-                    </Label>
-                    <Input
-                      id="hsn"
-                      type="number"
-                      value={hsnCode}
-                      onChange={(e) => setHsnCode(e.target.value)}
-                      placeholder="Enter HSN code"
-                      className="bg-slate-800 border-slate-700 text-white"
-                      required
-                    />
+              {/* Summary */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Summary</CardTitle>
+                  <CardDescription>
+                    {storeInfo.reportTitle || "Current report"}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Rows</span>
+                    <span className="font-medium">{tableData.length}</span>
                   </div>
-
-                  <Button
-                    type="submit"
-                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white"
-                    disabled={selectedProducts.length === 0 || !hsnCode}
-                  >
-                    Add HSN Code
-                  </Button>
-                </form>
-              </CardContent>
-            </Card>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Products</span>
+                    <span className="font-medium">{products.length}</span>
+                  </div>
+                  <Separator />
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-2 text-muted-foreground">
+                      <CheckCircle2 className="size-4 text-emerald-500" />
+                      With HSN
+                    </span>
+                    <span className="font-medium">
+                      {uniqueProductsWithHSN.length}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-2 text-muted-foreground">
+                      <CircleDashed className="size-4 text-amber-500" />
+                      Without HSN
+                    </span>
+                    <span className="font-medium">
+                      {productsWithoutHSN.length}
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
 
             {/* Product Status */}
-            <div className="grid md:grid-cols-2 gap-6">
-              <Card className="bg-slate-900/50 border-slate-800">
+            <div className="grid gap-6 md:grid-cols-2">
+              <Card>
                 <CardHeader>
-                  <CardTitle className="text-white text-lg">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CheckCircle2 className="size-4 text-emerald-500" />
                     Products with HSN Code
+                    <Badge variant="secondary" className="ml-auto">
+                      {uniqueProductsWithHSN.length}
+                    </Badge>
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-2 max-h-48 overflow-y-auto">
+                  <ScrollArea className="h-56 pr-3">
                     {uniqueProductsWithHSN.length > 0 ? (
-                      uniqueProductsWithHSN.map((product) => (
-                        <div
-                          key={product}
-                          className="flex items-center justify-between p-2 bg-emerald-900/20 rounded border border-emerald-800/30"
-                        >
-                          <span className="text-sm text-slate-300">
-                            {product}
-                          </span>
-                          <Badge className="bg-emerald-600 text-white">
-                            {
-                              tableData.find((row) => row.product === product)
-                                ?.hsnCode
-                            }
-                          </Badge>
-                        </div>
-                      ))
+                      <div className="space-y-1">
+                        {uniqueProductsWithHSN.map((product) => (
+                          <div
+                            key={product}
+                            className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50"
+                          >
+                            <span className="truncate">{product}</span>
+                            <Badge variant="outline" className="font-mono">
+                              {hsnByProduct.get(product)}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
                     ) : (
-                      <p className="text-slate-500 text-sm">
+                      <p className="py-8 text-center text-sm text-muted-foreground">
                         No products with HSN codes yet
                       </p>
                     )}
-                  </div>
+                  </ScrollArea>
                 </CardContent>
               </Card>
 
-              <Card className="bg-slate-900/50 border-slate-800">
+              <Card>
                 <CardHeader>
-                  <CardTitle className="text-white text-lg">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CircleDashed className="size-4 text-amber-500" />
                     Products without HSN Code
+                    <Badge variant="secondary" className="ml-auto">
+                      {productsWithoutHSN.length}
+                    </Badge>
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-2 max-h-48 overflow-y-auto">
+                  <ScrollArea className="h-56 pr-3">
                     {productsWithoutHSN.length > 0 ? (
-                      productsWithoutHSN.map((product) => (
-                        <div
-                          key={product}
-                          className="p-2 bg-slate-800/50 rounded border border-slate-700"
-                        >
-                          <span className="text-sm text-slate-300">
+                      <div className="space-y-1">
+                        {productsWithoutHSN.map((product) => (
+                          <div
+                            key={product}
+                            className="truncate rounded-md px-2 py-1.5 text-sm hover:bg-muted/50"
+                          >
                             {product}
-                          </span>
-                        </div>
-                      ))
+                          </div>
+                        ))}
+                      </div>
                     ) : (
-                      <p className="text-emerald-400 text-sm">
+                      <p className="py-8 text-center text-sm text-emerald-500">
                         All products have HSN codes!
                       </p>
                     )}
-                  </div>
+                  </ScrollArea>
                 </CardContent>
               </Card>
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex flex-wrap gap-4">
-              <Button
-                onClick={downloadHTML}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
-              >
-                <FileText className="h-4 w-4 mr-2" />
-                Download HTML
-              </Button>
-              <Button
-                onClick={downloadExcel}
-                className="flex-1 bg-green-600 hover:bg-green-700 text-white"
-              >
-                <FileSpreadsheet className="h-4 w-4 mr-2" />
-                Download Excel
-              </Button>
-              <Button
-                onClick={downloadExcel2}
-                className="flex-1 bg-green-600 hover:bg-green-700 text-white"
-              >
-                <FileSpreadsheet className="h-4 w-4 mr-2" />
-                Download Excel 2
-              </Button>
-              
-              <Button
-                onClick={resetTable}
-                variant="destructive"
-                className="flex-1"
-              >
-                <RotateCcw className="h-4 w-4 mr-2" />
-                Reset Table
-              </Button>
-              <Button
-                onClick={MapHsn}
-                disabled={mapLoading}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
-              >
-                {mapLoading ? (
-                  "Mapping"
-                ) : (
-                  <>
-                    <FileText className="h-4 w-4 mr-2" />
-                    Map HTML
-                  </>
-                )}
-              </Button>
-              <Button
-                onClick={downloadHTML2}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
-              >
-                <FileText className="h-4 w-4 mr-2" />
-                Download HTML 2
-              </Button>
-            </div>
+            {/* Export */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Download className="size-5" />
+                  Export
+                </CardTitle>
+                <CardDescription>
+                  Download the reports with HSN codes applied
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-6 md:grid-cols-2">
+                <div className="space-y-3">
+                  <p className="text-sm font-medium">Product details report</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" onClick={downloadHTML}>
+                      <FileText />
+                      Download HTML
+                    </Button>
+                    <Button variant="outline" onClick={downloadExcel}>
+                      <FileSpreadsheet />
+                      Download Excel
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  <p className="text-sm font-medium">Bill summary report</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={MapHsn} disabled={mapLoading}>
+                      <Link2 />
+                      {mapLoading ? "Mapping..." : "Map HSN"}
+                    </Button>
+                    <Button variant="outline" onClick={downloadHTML2}>
+                      <FileText />
+                      Download HTML
+                    </Button>
+                    <Button variant="outline" onClick={downloadExcel2}>
+                      <FileSpreadsheet />
+                      Download Excel
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
 
             {/* Table Display */}
-            <Card className="bg-slate-900/50 border-slate-800">
+            <Card>
               <CardHeader>
-                <CardTitle className="text-white">Sales Report Data</CardTitle>
+                <CardTitle>Sales Report Data</CardTitle>
+                <CardDescription>{tableData.length} rows</CardDescription>
                 {storeInfo.name && (
-                  <div className="text-center pt-4 space-y-1">
-                    <h3 className="text-lg font-bold text-white">
-                      {storeInfo.name}
-                    </h3>
-                    <p className="text-sm text-slate-400">
+                  <div className="space-y-1 pt-4 text-center">
+                    <h3 className="text-lg font-semibold">{storeInfo.name}</h3>
+                    <p className="text-sm text-muted-foreground">
                       {storeInfo.address}
                     </p>
-                    <p className="text-sm text-slate-400">{storeInfo.mobile}</p>
-                    <p className="text-sm font-semibold text-white">
-                      {storeInfo.reportTitle}
+                    <p className="text-sm text-muted-foreground">
+                      {storeInfo.mobile}
                     </p>
-                    <p className="text-sm text-slate-400">
+                    <p className="text-sm font-medium">{storeInfo.reportTitle}</p>
+                    <p className="text-sm text-muted-foreground">
                       {storeInfo.dateRange}
                     </p>
                   </div>
                 )}
               </CardHeader>
               <CardContent>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-700">
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Sr No
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Date
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Vch No
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Patient
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Patient Address
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Patient Mobile
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Doctor
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Doctor Address
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Doctor Telephone
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Product
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Qty
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Unit
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          Batch
-                        </th>
-                        <th className="text-left p-2 text-slate-300 font-semibold whitespace-nowrap">
-                          HSN Code
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tableData.map((row, index) => (
-                        <tr
-                          key={index}
-                          className="border-b border-slate-800 hover:bg-slate-800/30"
-                        >
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.srNo}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.date}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.vchNo}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.patient}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.patientAddr}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.patientMobile}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.doctor}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.doctorAddr}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.doctorTelephone}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.product}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.qty}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.unit}
-                          </td>
-                          <td className="p-2 text-slate-400 whitespace-nowrap">
-                            {row.batch}
-                          </td>
-                          <td className="p-2 whitespace-nowrap">
-                            {row.hsnCode ? (
-                              <Badge className="bg-emerald-600 text-white">
-                                {row.hsnCode}
-                              </Badge>
-                            ) : (
-                              <span className="text-slate-600">-</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <SalesTable rows={tableData} />
               </CardContent>
             </Card>
           </>
