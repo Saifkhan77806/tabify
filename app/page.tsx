@@ -2,7 +2,8 @@
 
 import type React from "react";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   FileSpreadsheet,
   RotateCcw,
@@ -11,6 +12,7 @@ import {
   Download,
   CheckCircle2,
   CircleDashed,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -64,6 +66,9 @@ export default function SalesReportManager() {
   const [data2, setData2] = useState<BillData[]>([]);
   const [products, setProducts] = useState<string[]>([]);
   const [mapLoading, setMapLoading] = useState<boolean>(false);
+  const [loadingSavedHsn, setLoadingSavedHsn] = useState(false);
+  // Ignores a lookup response if a newer report was imported meanwhile
+  const importIdRef = useRef(0);
   const [storeInfo, setStoreInfo] = useState({
     name: "",
     address: "",
@@ -188,18 +193,91 @@ export default function SalesReportManager() {
     });
 
     setTableData(data);
-    setProducts(Array.from(productSet).sort());
+    const productList = Array.from(productSet).sort();
+    setProducts(productList);
+    applySavedHsnCodes(productList);
   };
 
-  // Stable reference so the memoized HSN form doesn't re-render needlessly
-  const handleApplyHSN = useCallback(
-    (selectedProducts: string[], hsnCode: string) => {
-      const selected = new Set(selectedProducts);
-      setTableData((prev) =>
-        prev.map((row) =>
-          selected.has(row.product) ? { ...row, hsnCode } : row
-        )
+  /** Fetch HSN codes saved earlier for these products and apply them to the table. */
+  const applySavedHsnCodes = async (productList: string[]) => {
+    const importId = ++importIdRef.current;
+    if (productList.length === 0) return;
+
+    setLoadingSavedHsn(true);
+    try {
+      const res = await fetch("/api/product-hsn/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ products: productList }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Lookup failed");
+      if (importId !== importIdRef.current) return; // a newer report was imported
+
+      const codes: Record<string, string> = body.codes ?? {};
+      const matched = Object.keys(codes).length;
+      if (matched > 0) {
+        setTableData((prev) =>
+          prev.map((row) =>
+            codes[row.product] ? { ...row, hsnCode: codes[row.product] } : row
+          )
+        );
+      }
+      toast.success(
+        matched > 0
+          ? `Applied saved HSN codes to ${matched} of ${productList.length} products`
+          : "No saved HSN codes found for this report's products"
       );
+    } catch (err) {
+      console.error("Failed to load saved HSN codes:", err);
+      if (importId === importIdRef.current) {
+        toast.error("Couldn't load saved HSN codes", {
+          description: "You can still assign codes manually.",
+        });
+      }
+    } finally {
+      if (importId === importIdRef.current) setLoadingSavedHsn(false);
+    }
+  };
+
+  /**
+   * Save the HSN code for the selected products to the database, then apply it
+   * to the table. Returns false if saving failed (the form keeps its input).
+   * Stable reference so the memoized HSN form doesn't re-render needlessly.
+   */
+  const handleApplyHSN = useCallback(
+    async (selectedProducts: string[], hsnCode: string): Promise<boolean> => {
+      try {
+        const res = await fetch("/api/product-hsn", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ products: selectedProducts, hsnCode }),
+        });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error || "Save failed");
+
+        const selected = new Set(selectedProducts);
+        setTableData((prev) =>
+          prev.map((row) =>
+            selected.has(row.product) ? { ...row, hsnCode } : row
+          )
+        );
+
+        const n = selectedProducts.length;
+        toast.success(`HSN ${hsnCode} saved for ${n} product${n > 1 ? "s" : ""}`, {
+          description:
+            body.updated > 0
+              ? `${body.updated} updated, ${body.created} new. Future imports will use this code.`
+              : "Future imports will use this code automatically.",
+        });
+        return true;
+      } catch (err) {
+        console.error("Failed to save HSN code:", err);
+        toast.error("Couldn't save HSN code", {
+          description: err instanceof Error ? err.message : "Please try again.",
+        });
+        return false;
+      }
     },
     []
   );
@@ -580,6 +658,12 @@ export default function SalesReportManager() {
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge variant="secondary">{tableData.length} rows loaded</Badge>
                 <Badge variant="secondary">{products.length} products</Badge>
+                {loadingSavedHsn && (
+                  <Badge variant="outline" className="gap-1">
+                    <Loader2 className="size-3 animate-spin" />
+                    Applying saved HSN codes...
+                  </Badge>
+                )}
               </div>
             )}
           </CardContent>

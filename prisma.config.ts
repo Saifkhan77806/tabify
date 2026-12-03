@@ -3,12 +3,21 @@
 import "dotenv/config";
 import { defineConfig, env } from "prisma/config";
 
+/**
+ * Prisma CLI commands (migrate, db push, studio) need a direct connection,
+ * not Neon's pooled one. Use DIRECT_URL if set; otherwise derive it from
+ * DATABASE_URL by dropping "-pooler" from the host.
+ * The app itself (lib/prisma.ts) keeps using the pooled DATABASE_URL.
+ */
+const directUrl =
+  process.env.DIRECT_URL ?? env("DATABASE_URL").replace("-pooler.", ".");
+
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
   },
   datasource: {
-    url: env("DATABASE_URL"),
+    url: directUrl,
   },
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Tag } from "lucide-react";
+import { Loader2, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -18,7 +18,8 @@ import { cn } from "@/lib/utils";
 interface HsnAssignFormProps {
   products: string[];
   hsnByProduct: Map<string, string>;
-  onApply: (products: string[], hsnCode: string) => void;
+  /** Resolves true when saved; the form clears only on success. */
+  onApply: (products: string[], hsnCode: string) => Promise<boolean>;
   className?: string;
 }
 
@@ -34,14 +35,19 @@ export const HsnAssignForm = React.memo(function HsnAssignForm({
 }: HsnAssignFormProps) {
   const [selected, setSelected] = React.useState<string[]>([]);
   const [hsnCode, setHsnCode] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = hsnCode.trim();
-    if (!code || selected.length === 0) return;
-    onApply(selected, code);
-    setSelected([]);
-    setHsnCode("");
+    if (!code || selected.length === 0 || saving) return;
+    setSaving(true);
+    const ok = await onApply(selected, code);
+    setSaving(false);
+    if (ok) {
+      setSelected([]);
+      setHsnCode("");
+    }
   };
 
   return (
@@ -52,7 +58,8 @@ export const HsnAssignForm = React.memo(function HsnAssignForm({
           Assign HSN Code
         </CardTitle>
         <CardDescription>
-          Select one or more products and assign an HSN code to them
+          Select products and assign an HSN code. Codes are saved and applied
+          automatically to future imports. Re-apply to change a product&apos;s code.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -80,8 +87,12 @@ export const HsnAssignForm = React.memo(function HsnAssignForm({
                 placeholder="e.g. 3004"
                 required
               />
-              <Button type="submit" disabled={selected.length === 0 || !hsnCode}>
-                Apply
+              <Button
+                type="submit"
+                disabled={selected.length === 0 || !hsnCode || saving}
+              >
+                {saving && <Loader2 className="animate-spin" />}
+                {saving ? "Saving..." : "Apply"}
               </Button>
             </div>
           </div>
