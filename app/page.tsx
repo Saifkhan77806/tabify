@@ -12,7 +12,6 @@ import {
   Download,
   CheckCircle2,
   CircleDashed,
-  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { FileDropzone } from "@/components/file-dropzone";
+import { ThemeSwitcher } from "@/components/theme-switcher";
 import { HsnAssignForm } from "@/components/hsn-assign-form";
 import { SalesTable, type SalesRow } from "@/components/sales-table";
 import * as XLSX from "xlsx";
@@ -61,12 +61,20 @@ interface BillData {
   hsnCode?: string;
 }
 
+/** Resolves after the browser has painted, so a loader shows before blocking work. */
+const waitForPaint = () =>
+  new Promise<void>((resolve) =>
+    requestAnimationFrame(() => setTimeout(resolve, 0))
+  );
+
 export default function SalesReportManager() {
   const [tableData, setTableData] = useState<TableRow[]>([]);
   const [data2, setData2] = useState<BillData[]>([]);
   const [products, setProducts] = useState<string[]>([]);
   const [mapLoading, setMapLoading] = useState<boolean>(false);
-  const [loadingSavedHsn, setLoadingSavedHsn] = useState(false);
+  // Current import step per upload box (null = idle), shown as a loader
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [importStatus2, setImportStatus2] = useState<string | null>(null);
   // Ignores a lookup response if a newer report was imported meanwhile
   const importIdRef = useRef(0);
   const [storeInfo, setStoreInfo] = useState({
@@ -77,26 +85,56 @@ export default function SalesReportManager() {
     dateRange: "",
   });
 
-  const handleFileUpload = (file: File) => {
+  const handleFileUpload = async (file: File) => {
+    setImportStatus("Reading file...");
+    try {
+      const html = await file.text();
+      setImportStatus("Processing rows...");
+      await waitForPaint(); // let the loader render before the heavy parsing
+      const productList = parseHTMLTable(html);
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const html = e.target?.result as string;
-      parseHTMLTable(html);
-    };
-    reader.readAsText(file);
+      if (productList.length === 0) {
+        toast.warning("No product rows found in this file", {
+          description: "Make sure it's the sales report with product details.",
+        });
+        return;
+      }
+
+      setImportStatus("Applying saved HSN codes...");
+      await applySavedHsnCodes(productList);
+    } catch (err) {
+      console.error("Failed to import report:", err);
+      toast.error("Couldn't import this file", {
+        description: "Make sure it's a sales report exported as HTML.",
+      });
+    } finally {
+      setImportStatus(null);
+    }
   };
 
-  const handleFileUpload2 = (file: File) => {
+  const handleFileUpload2 = async (file: File) => {
+    setImportStatus2("Reading file...");
+    try {
+      const html = await file.text();
+      setImportStatus2("Processing bills...");
+      await waitForPaint();
+      const count = parseHTMLTable2(html);
 
-    const reader = new FileReader();
-
-    reader.onload = (e) => {
-      const html = e.target?.result as string;
-      parseHTMLTable2(html);
-    };
-
-    reader.readAsText(file);
+      if (count === 0) {
+        toast.warning("No bills found in this file", {
+          description: "Make sure it's the sales report without product details.",
+        });
+      } else {
+        toast.success(`Imported ${count} bills`);
+      }
+    } catch (err) {
+      console.error("Failed to import bill report:", err);
+      toast.error("Couldn't import this file", {
+        description: "Make sure it's a sales report exported as HTML.",
+      });
+    } finally {
+      setImportStatus2(null);
+    }
   };
 
   const parseHTMLTable2 = (html: string) => {
@@ -104,13 +142,14 @@ export default function SalesReportManager() {
     const doc = parser.parseFromString(html, "text/html");
 
     const row = doc.querySelectorAll("table tbody tr");
+    const bills: BillData[] = [];
 
     row.forEach((item, index) => {
       if (index === 0) return;
 
       const cells = item.querySelectorAll("td");
 
-      data2.push({
+      bills.push({
         date: cells[0]?.textContent?.trim() || "",
         billNo: cells[1]?.textContent?.trim() || "",
         partyName: cells[2]?.textContent?.trim() || "",
@@ -139,7 +178,9 @@ export default function SalesReportManager() {
       });
     });
 
-    console.log("Data", data2);
+    // Replace (not append to) the previous import, and let React re-render
+    setData2(bills);
+    return bills.length;
   };
 
   const parseHTMLTable = (html: string) => {
@@ -195,7 +236,7 @@ export default function SalesReportManager() {
     setTableData(data);
     const productList = Array.from(productSet).sort();
     setProducts(productList);
-    applySavedHsnCodes(productList);
+    return productList;
   };
 
   /** Fetch HSN codes saved earlier for these products and apply them to the table. */
@@ -203,7 +244,6 @@ export default function SalesReportManager() {
     const importId = ++importIdRef.current;
     if (productList.length === 0) return;
 
-    setLoadingSavedHsn(true);
     try {
       const res = await fetch("/api/product-hsn/lookup", {
         method: "POST",
@@ -235,8 +275,6 @@ export default function SalesReportManager() {
           description: "You can still assign codes manually.",
         });
       }
-    } finally {
-      if (importId === importIdRef.current) setLoadingSavedHsn(false);
     }
   };
 
@@ -625,12 +663,15 @@ export default function SalesReportManager() {
               Upload, manage HSN codes, and export your sales data
             </p>
           </div>
-          {tableData.length > 0 && (
-            <Button variant="outline" onClick={resetTable}>
-              <RotateCcw />
-              Reset
-            </Button>
-          )}
+          <div className="flex items-center gap-2">
+            <ThemeSwitcher />
+            {tableData.length > 0 && (
+              <Button variant="outline" onClick={resetTable}>
+                <RotateCcw />
+                Reset
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Upload Section */}
@@ -647,23 +688,21 @@ export default function SalesReportManager() {
                 title="Sales report with product details"
                 description="Used to assign HSN codes per product"
                 onFileSelect={handleFileUpload}
+                loading={importStatus !== null}
+                loadingText={importStatus ?? undefined}
               />
               <FileDropzone
                 title="Sales report without product details"
                 description="Bill-wise summary that HSN codes are mapped onto"
                 onFileSelect={handleFileUpload2}
+                loading={importStatus2 !== null}
+                loadingText={importStatus2 ?? undefined}
               />
             </div>
             {tableData.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge variant="secondary">{tableData.length} rows loaded</Badge>
                 <Badge variant="secondary">{products.length} products</Badge>
-                {loadingSavedHsn && (
-                  <Badge variant="outline" className="gap-1">
-                    <Loader2 className="size-3 animate-spin" />
-                    Applying saved HSN codes...
-                  </Badge>
-                )}
               </div>
             )}
           </CardContent>

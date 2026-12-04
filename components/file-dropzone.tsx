@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { FileCheck2, UploadCloud, X } from "lucide-react";
+import { FileCheck2, Loader2, UploadCloud, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +12,10 @@ interface FileDropzoneProps {
   accept?: string;
   onFileSelect: (file: File) => void;
   onClear?: () => void;
+  /** Shows a loader and blocks new uploads while the file is being processed */
+  loading?: boolean;
+  /** Step shown under the loader, e.g. "Processing rows..." */
+  loadingText?: string;
   className?: string;
 }
 
@@ -27,6 +31,8 @@ export function FileDropzone({
   accept = ".html,.htm",
   onFileSelect,
   onClear,
+  loading = false,
+  loadingText = "Processing file...",
   className,
 }: FileDropzoneProps) {
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -40,7 +46,7 @@ export function FileDropzone({
     .filter(Boolean);
 
   const handleFile = (selected: File | undefined) => {
-    if (!selected) return;
+    if (!selected || loading) return;
     const name = selected.name.toLowerCase();
     if (extensions.length && !extensions.some((ext) => name.endsWith(ext))) {
       setError(`Unsupported file. Please upload a ${extensions.join(" or ")} file.`);
@@ -63,10 +69,13 @@ export function FileDropzone({
     <div className={cn("space-y-2", className)}>
       <div
         role="button"
-        tabIndex={0}
+        tabIndex={loading ? -1 : 0}
+        aria-busy={loading}
+        aria-disabled={loading}
         aria-label={`${title}: drop a file here or press Enter to browse`}
-        onClick={() => inputRef.current?.click()}
+        onClick={() => !loading && inputRef.current?.click()}
         onKeyDown={(e) => {
+          if (loading) return;
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             inputRef.current?.click();
@@ -74,7 +83,7 @@ export function FileDropzone({
         }}
         onDragOver={(e) => {
           e.preventDefault();
-          setIsDragging(true);
+          if (!loading) setIsDragging(true);
         }}
         onDragLeave={(e) => {
           e.preventDefault();
@@ -88,7 +97,9 @@ export function FileDropzone({
         className={cn(
           "group relative flex min-h-44 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center transition-colors outline-none",
           "focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]",
-          isDragging
+          loading
+            ? "cursor-wait border-primary/50 bg-primary/5"
+            : isDragging
             ? "border-primary bg-primary/5"
             : file
               ? "border-emerald-500/50 bg-emerald-500/5"
@@ -104,7 +115,21 @@ export function FileDropzone({
           onChange={(e) => handleFile(e.target.files?.[0])}
         />
 
-        {file ? (
+        {loading ? (
+          <div role="status" aria-live="polite" className="flex flex-col items-center gap-3">
+            <div className="flex size-12 items-center justify-center rounded-full bg-primary/10">
+              <Loader2 className="size-6 animate-spin text-primary" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium">{loadingText}</p>
+              {file && (
+                <p className="max-w-full break-all text-xs text-muted-foreground">
+                  {file.name}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : file ? (
           <>
             <div className="flex size-12 items-center justify-center rounded-full bg-emerald-500/10">
               <FileCheck2 className="size-6 text-emerald-500" />

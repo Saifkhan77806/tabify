@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
+import { ThemeProvider } from "@/components/theme-provider";
+import { NetworkStatus } from "@/components/network-status";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -24,12 +26,22 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    // suppressHydrationWarning: next-themes sets the theme class before React hydrates
+    <html lang="en" suppressHydrationWarning>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        {children}
-        <Toaster theme="dark" richColors position="top-right" />
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="system"
+          enableSystem
+          disableTransitionOnChange
+        >
+          {children}
+          {/* Follows the active theme (see components/ui/sonner.tsx) */}
+          <Toaster richColors position="top-right" />
+          <NetworkStatus />
+        </ThemeProvider>
       </body>
     </html>
   );
