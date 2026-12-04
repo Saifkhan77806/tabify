@@ -1,0 +1,14 @@
+# `vercel deploy` uploads the local folder and does NOT read .gitignore.
+# Keep secrets and build artifacts out of the upload.
+
+# Secrets: set DATABASE_URL in Vercel → Project → Settings → Environment Variables
+.env
+.env.*
+
+# Rebuilt on Vercel
+node_modules
+.next
+lib/generated
+
+# Local data files, not needed by the deployed app's build
+*.log
