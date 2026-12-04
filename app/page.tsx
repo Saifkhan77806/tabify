@@ -27,6 +27,7 @@ import { Separator } from "@/components/ui/separator";
 import { FileDropzone } from "@/components/file-dropzone";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { InstallAppButton } from "@/components/install-app-button";
+import { Logo } from "@/components/logo";
 import { HsnAssignForm } from "@/components/hsn-assign-form";
 import { SalesTable, type SalesRow } from "@/components/sales-table";
 import * as XLSX from "xlsx";
@@ -656,13 +657,16 @@ export default function SalesReportManager() {
       <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-8">
         {/* Header */}
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div className="space-y-1">
-            <h1 className="text-3xl font-bold tracking-tight">
-              Sales Report Manager
-            </h1>
-            <p className="text-muted-foreground">
-              Upload, manage HSN codes, and export your sales data
-            </p>
+          <div className="flex items-center gap-4">
+            <Logo className="size-12 drop-shadow-sm" />
+            <div className="space-y-1">
+              <h1 className="text-3xl font-bold tracking-tight">
+                Sales Report Manager
+              </h1>
+              <p className="text-muted-foreground">
+                Upload, manage HSN codes, and export your sales data
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <InstallAppButton />
