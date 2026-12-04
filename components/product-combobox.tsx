@@ -20,8 +20,8 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
-/** Max options rendered at once; typing narrows the list further. */
-const MAX_VISIBLE = 100;
+/** Options rendered per batch; scrolling near the bottom loads the next batch. */
+const PAGE_SIZE = 100;
 
 /**
  * Lowercase and collapse all whitespace to single normal spaces.
@@ -55,6 +55,12 @@ export const ProductCombobox = React.memo(function ProductCombobox({
   const [search, setSearch] = React.useState("");
   // Keep typing responsive: filtering runs at lower priority than the input
   const deferredSearch = React.useDeferredValue(search);
+  const [limit, setLimit] = React.useState(PAGE_SIZE);
+
+  // New search -> start again from the first batch
+  React.useEffect(() => {
+    setLimit(PAGE_SIZE);
+  }, [deferredSearch]);
 
   const selectedSet = React.useMemo(() => new Set(selected), [selected]);
 
@@ -64,17 +70,25 @@ export const ProductCombobox = React.memo(function ProductCombobox({
     [options]
   );
 
-  const { visible, matchCount } = React.useMemo(() => {
+  const matches = React.useMemo(() => {
     // Every typed word must appear somewhere in the name, in any order
     const words = normalize(deferredSearch).split(" ").filter(Boolean);
-    const matches = words.length
+    const found = words.length
       ? indexed.filter((o) => words.every((w) => o.normalized.includes(w)))
       : indexed;
-    return {
-      visible: matches.slice(0, MAX_VISIBLE).map((o) => o.value),
-      matchCount: matches.length,
-    };
+    return found.map((o) => o.value);
   }, [indexed, deferredSearch]);
+
+  const matchCount = matches.length;
+  const visible = React.useMemo(() => matches.slice(0, limit), [matches, limit]);
+  const hasMore = limit < matchCount;
+
+  const handleListScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (hasMore && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) {
+      setLimit((l) => l + PAGE_SIZE);
+    }
+  };
 
   const toggle = React.useCallback(
     (value: string) => {
@@ -123,15 +137,11 @@ export const ProductCombobox = React.memo(function ProductCombobox({
               value={search}
               onValueChange={setSearch}
             />
-            <CommandList className="max-h-72">
+            <CommandList className="max-h-72" onScroll={handleListScroll}>
               <CommandEmpty>No product found.</CommandEmpty>
               {visible.length > 0 && (
                 <CommandGroup
-                  heading={
-                    matchCount > MAX_VISIBLE
-                      ? `Showing ${MAX_VISIBLE} of ${matchCount} — type to narrow down`
-                      : `${matchCount} product${matchCount === 1 ? "" : "s"}`
-                  }
+                  heading={`${matchCount} product${matchCount === 1 ? "" : "s"}`}
                 >
                   {visible.map((option) => (
                     <ProductOption
@@ -143,6 +153,11 @@ export const ProductCombobox = React.memo(function ProductCombobox({
                     />
                   ))}
                 </CommandGroup>
+              )}
+              {hasMore && (
+                <p className="py-2 text-center text-xs text-muted-foreground">
+                  Showing {visible.length} of {matchCount} · scroll for more
+                </p>
               )}
             </CommandList>
             {selected.length > 0 && (

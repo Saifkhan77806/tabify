@@ -24,12 +24,10 @@ const globalForPrisma = globalThis as unknown as {
 function getPrismaClient() {
   const cached = globalForPrisma.prisma;
   // After `prisma generate` (e.g. a schema change) the PrismaClient class is new.
-  // A client cached from the old class doesn't know the new models, so replace it.
+  // A client cached from the old class doesn't know the new models, so make a new one.
+  // Never disconnect the old client here: in dev, another route bundle may hold
+  // its own copy of the class and still be using that client.
   if (cached && cached instanceof PrismaClient) return cached;
-
-  if (cached) {
-    void (cached as { $disconnect(): Promise<void> }).$disconnect().catch(() => {});
-  }
   return createPrismaClient();
 }
 
