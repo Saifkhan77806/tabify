@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Tabify: a sales table on an emerald tile.
+       Lines sit on even coordinates with width 2 so they stay crisp at 16px. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#10b981"/>
+      <stop offset="1" stop-color="#047857"/>
+    </linearGradient>
+    <clipPath id="sheet">
+      <rect x="6" y="8" width="20" height="18" rx="2.5"/>
+    </clipPath>
+  </defs>
+
+  <!-- Tile -->
+  <rect width="32" height="32" rx="7" fill="url(#tile)"/>
+
+  <g clip-path="url(#sheet)">
+    <!-- Table sheet -->
+    <rect x="6" y="8" width="20" height="18" fill="#ffffff"/>
+    <!-- Header row -->
+    <rect x="6" y="8" width="20" height="6" fill="#6ee7b7"/>
+    <!-- Row and column lines, edge to edge -->
+    <g fill="#059669">
+      <rect x="6" y="18" width="20" height="2"/>
+      <rect x="6" y="22" width="20" height="2"/>
+      <rect x="12" y="14" width="2" height="12"/>
+    </g>
+  </g>
+</svg>

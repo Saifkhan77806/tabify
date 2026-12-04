@@ -26,6 +26,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { FileDropzone } from "@/components/file-dropzone";
 import { ThemeSwitcher } from "@/components/theme-switcher";
+import { InstallAppButton } from "@/components/install-app-button";
 import { HsnAssignForm } from "@/components/hsn-assign-form";
 import { SalesTable, type SalesRow } from "@/components/sales-table";
 import * as XLSX from "xlsx";
@@ -664,6 +665,7 @@ export default function SalesReportManager() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <InstallAppButton />
             <ThemeSwitcher />
             {tableData.length > 0 && (
               <Button variant="outline" onClick={resetTable}>
